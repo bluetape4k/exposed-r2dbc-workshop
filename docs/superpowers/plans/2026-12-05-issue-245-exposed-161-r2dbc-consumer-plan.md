@@ -11,6 +11,12 @@ module을 변경한다. root settings에 포함하지 않는 standalone fixture�
 2.2.0-SNAPSHOT published boundary와 positive/negative opt-in을 검증한다.
 production API와 dependencies repository는 수정하지 않는다.
 
+**현재 실행 상태 (2026-12-05):** Task 1과 Task 2의 fixture, published graph,
+positive/negative opt-in, lifecycle/rollback 테스트는 통과했다. 다만 H2
+2.4.240과 Kotlin Gradle plugin marker의 중앙 `.sha256` sidecar가 HTTP 404여서
+계획의 fail-closed checksum gate에서 BLOCKED이다. sidecar 정책이 해소되기
+전에는 Task 3 이후로 진행하지 않는다.
+
 ## 변경 파일 지도
 
 | 책임 | 경로 |
@@ -25,27 +31,27 @@ production API와 dependencies repository는 수정하지 않는다.
 
 ## Task 1: baseline와 최소 standalone fixture 작성
 
-- [ ] develop baseline을 고정한다. ./gradlew test를 실행하고 XML
+- [x] develop baseline을 고정한다. ./gradlew test를 실행하고 XML
   executed/failure/error/skipped를 기록한다.
-- [ ] root settings에 include하지 않는 fixture(settings, build, positive DAO
+- [x] root settings에 include하지 않는 fixture(settings, build, positive DAO
   test, explicit `noOptIn` source set)를 먼저 만든다. Maven Central과
   https://central.sonatype.com/repository/maven-snapshots/만 허용하고
   mavenLocal(), project(...), includeBuild, substitution을 금지한다.
-- [ ] fixture에 Exposed DAO R2DBC 1.6.1, Bluetape DAO 2.2.0-SNAPSHOT,
+- [x] fixture에 Exposed DAO R2DBC 1.6.1, Bluetape DAO 2.2.0-SNAPSHOT,
   provider BOM과 허용된 `io.r2dbc:r2dbc-h2`를 선언하고
   `com.h2database:h2`는 선언하지 않는다. `bluetape4kSnapshotVersion`
   property 하나로 BOM과 모든 Bluetape 개발선 coordinate를 고정하고,
   2.2.0-SNAPSHOT metadata가 가리키는 timestamped POM/.module/JAR 좌표와
   resolution report를 이 property에 대조한다.
-- [ ] positive source는 `@OptIn(ExperimentalR2dbcDaoApi::class)` 또는 명시적
+- [x] positive source는 `@OptIn(ExperimentalR2dbcDaoApi::class)` 또는 명시적
   동일 compiler option을 사용하고, `noOptIn` source set과 등록된
   `compileNoOptInKotlin` task는 Exposed opt-in compiler argument 없이 실행한다.
 
 ## Task 2: producer provenance와 positive/negative gate
 
-- [ ] catalog PR #298 SHA d9ad1af37d20545fa97af1c0d01ec05542a92e77와
+- [x] catalog PR #298 SHA d9ad1af37d20545fa97af1c0d01ec05542a92e77와
   2.2.0-SNAPSHOT metadata, timestamped POM/.module/JAR를 HTTP로 확인한다.
-- [ ] `dependencyInsight --dependency bluetape4k-dependencies`와
+- [x] `dependencyInsight --dependency bluetape4k-dependencies`와
   `dependencyInsight --dependency bluetape4k-exposed-r2dbc-dao` 결과에서
   selected timestamp가 `bluetape4kSnapshotVersion` 및 verification metadata와
   일치하는지 assertion한다. 두 명령 모두
@@ -55,19 +61,22 @@ production API와 dependencies repository는 수정하지 않는다.
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencyInsight --dependency bluetape4k-exposed-r2dbc-dao --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
 - [ ] central upstream checksum/signature와 대조한 version-controlled
   gradle/verification-metadata.xml을 작성하고 docs/superpowers/evidence에
-  SHA-256을 보존한다. 단순 TOFU는 허용하지 않는다.
-- [ ] 다음 명령을 repository root에서 실행한다. positive graph,
+  SHA-256을 보존한다. 단순 TOFU는 허용하지 않는다. **현재 H2 2.4.240 및
+  Kotlin plugin marker의 중앙 `.sha256`가 404라서 BLOCKED.**
+- [x] 다음 명령을 repository root에서 실행한다. positive graph,
   compile, test는 expected exit 0이고 negative compile은 expected non-zero다.
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencies --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencyInsight --dependency exposed-dao-r2dbc --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao compileTestKotlin test --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao compileNoOptInKotlin --no-daemon --no-configuration-cache
-- [ ] graph에 exposed-dao-r2dbc와 Bluetape DAO만 포함되고 exposed-dao,
+- [x] graph에 exposed-dao-r2dbc와 Bluetape DAO만 포함되고 exposed-dao,
   exposed-jdbc, exposed-migration-r2dbc, exposed-migration-jdbc, 그리고
-  `com.h2database:h2`, `org.postgresql:postgresql`, `com.mysql:mysql-connector-j`,
+  직접 선언한 `com.h2database:h2`, `org.postgresql:postgresql`, `com.mysql:mysql-connector-j`,
   `org.mariadb.jdbc:mariadb-java-client`, `com.microsoft.sqlserver:mssql-jdbc`,
   `com.oracle.database.jdbc:ojdbc11`, local project artifact가 제외되고
-  `io.r2dbc:r2dbc-h2`만 허용되는지 좌표로 검사한다. `com.h2database:h2`와
+  `io.r2dbc:r2dbc-h2`만 직접 선언되는지 좌표로 검사한다. `r2dbc-h2` 공식 POM이
+  제공하는 `com.h2database:h2` embedded engine transitive edge는 허용하되,
+  해당 edge가 `r2dbc-h2`에서만 유입되는지 함께 확인한다. 직접 H2 선언과
   `ExperimentalR2dbcDaoApi`
   diagnostic 없는 negative 결과, 404, checksum drift이면 Task 3으로 진행하지
   않고 BLOCKED evidence를 남긴다.
