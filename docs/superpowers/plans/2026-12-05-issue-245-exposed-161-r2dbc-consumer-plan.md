@@ -12,10 +12,11 @@ module을 변경한다. root settings에 포함하지 않는 standalone fixture�
 production API와 dependencies repository는 수정하지 않는다.
 
 **현재 실행 상태 (2026-12-05):** Task 1과 Task 2의 fixture, published graph,
-positive/negative opt-in, lifecycle/rollback 테스트는 통과했다. 다만 H2
-2.4.240과 Kotlin Gradle plugin marker의 중앙 `.sha256` sidecar가 HTTP 404여서
-계획의 fail-closed checksum gate에서 BLOCKED이다. sidecar 정책이 해소되기
-전에는 Task 3 이후로 진행하지 않는다.
+positive/negative opt-in, lifecycle/rollback 테스트와 승인된 SHA-1+PGP fallback
+provenance가 통과했다. H2 2.4.240과 Kotlin Gradle plugin marker의 중앙
+`.sha256` sidecar는 HTTP 404이며, H2의 미게시 `.module`은 POM/JAR provenance가
+검증되는 경우 허용한다. standalone fixture CI job과 Python 3.11 실행 환경도
+등록했으며, 다음 단계는 Task 3 전역 정렬이다.
 
 ## 변경 파일 지도
 
@@ -25,7 +26,7 @@ positive/negative opt-in, lifecycle/rollback 테스트는 통과했다. 다만 H
 | crypt/json | 06-advanced/01-exposed-r2dbc-crypt, 06-advanced/04-exposed-r2dbc-json |
 | DAO consumer | 06-advanced/07-exposed-r2dbc-custom-entities/build.gradle.kts, src/test/**/ExposedR2dbcDaoConsumerTest.kt |
 | Spring graph/lifecycle | 09-spring/06-exposed-spring-boot-r2dbc-repository/build.gradle.kts, src/test/**/ProductTransactionServiceTest.kt |
-| published fixture | consumer-fixtures/exposed-161-r2dbc-dao/settings.gradle.kts, build.gradle.kts, gradle/verification-metadata.xml, src/test/**, src/no-opt-in/** |
+| published fixture | consumer-fixtures/exposed-161-r2dbc-dao/settings.gradle.kts, build.gradle.kts, gradle/verification-metadata.xml, scripts/verify_upstream_provenance.py, src/test/**, src/no-opt-in/** |
 | fixture CI | .github/workflows/ci.yml (standalone published-coordinate fixture job and evidence upload) |
 | evidence/docs | affected README*, CHANGELOG.md, docs/superpowers/evidence/, docs/superpowers/reviews/, docs/lessons/ |
 
@@ -59,16 +60,20 @@ positive/negative opt-in, lifecycle/rollback 테스트는 통과했다. 다만 H
   포함한다.
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencyInsight --dependency bluetape4k-dependencies --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencyInsight --dependency bluetape4k-exposed-r2dbc-dao --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
-- [ ] central upstream checksum/signature와 대조한 version-controlled
+- [x] central upstream checksum/signature와 대조한 version-controlled
   gradle/verification-metadata.xml을 작성하고 docs/superpowers/evidence에
-  SHA-256을 보존한다. 단순 TOFU는 허용하지 않는다. **현재 H2 2.4.240 및
-  Kotlin plugin marker의 중앙 `.sha256`가 404라서 BLOCKED.**
+  SHA-256을 보존한다. 단순 TOFU는 허용하지 않는다. `.sha256`가 404인 H2
+  POM/JAR와 Kotlin plugin marker POM은
+  `scripts/verify_upstream_provenance.py`가 SHA-1 sidecar, PGP `.asc`, pinned
+  signer fingerprint를 모두 확인한다. H2의 미게시 `.module`은 이 fallback
+  정책에서 명시적으로 허용하고 evidence에 기록한다.
 - [x] 다음 명령을 repository root에서 실행한다. positive graph,
   compile, test는 expected exit 0이고 negative compile은 expected non-zero다.
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencies --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao dependencyInsight --dependency exposed-dao-r2dbc --configuration testRuntimeClasspath --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao compileTestKotlin test --no-daemon --no-configuration-cache
   ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao compileNoOptInKotlin --no-daemon --no-configuration-cache
+  python3 consumer-fixtures/exposed-161-r2dbc-dao/scripts/verify_upstream_provenance.py
 - [x] graph에 exposed-dao-r2dbc와 Bluetape DAO만 포함되고 exposed-dao,
   exposed-jdbc, exposed-migration-r2dbc, exposed-migration-jdbc, 그리고
   직접 선언한 `com.h2database:h2`, `org.postgresql:postgresql`, `com.mysql:mysql-connector-j`,
@@ -78,9 +83,10 @@ positive/negative opt-in, lifecycle/rollback 테스트는 통과했다. 다만 H
   제공하는 `com.h2database:h2` embedded engine transitive edge는 허용하되,
   해당 edge가 `r2dbc-h2`에서만 유입되는지 함께 확인한다. 직접 H2 선언과
   `ExperimentalR2dbcDaoApi`
-  diagnostic 없는 negative 결과, 404, checksum drift이면 Task 3으로 진행하지
-  않고 BLOCKED evidence를 남긴다.
-- [ ] `.github/workflows/ci.yml`에 `consumer-fixture-r2dbc-dao` job을 추가한다.
+  diagnostic 없는 negative 결과, SHA-1/PGP mismatch 또는 fingerprint drift이면
+  Task 3으로 진행하지 않고 BLOCKED evidence를 남긴다. `.sha256` 404만으로는
+  차단하지 않으며 승인된 fallback provenance를 요구한다.
+- [x] `.github/workflows/ci.yml`에 `consumer-fixture-r2dbc-dao` job을 추가한다.
   exact-head PR에서 setup-java/setup-gradle 후 positive graph/compile/test와
   `compileNoOptInKotlin` expected failure를 실행한다. no-opt-in 명령은 non-zero
   status와 `ExperimentalR2dbcDaoApi` diagnostic을 확인하는 controlled step으로

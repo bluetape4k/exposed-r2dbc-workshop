@@ -7,10 +7,10 @@
 - Exposed: `1.6.1`
 - Bluetape 개발선: `2.2.0-SNAPSHOT`
 - fixture 경로: `consumer-fixtures/exposed-161-r2dbc-dao`
-- 판정: **Task 1 및 Task 2의 실행·graph·positive/negative API 계약은 통과**했으나,
-  중앙 저장소의 일부 외부 artifact에 SHA-256 sidecar가 없어 계획의 중앙 checksum
-  gate에서 **BLOCKED**이다. 따라서 root catalog/module/CI 변경(Task 3 이후)은 시작하지
-  않는다.
+- 판정: **Task 1 및 Task 2의 실행·graph·positive/negative API 계약과 승인된
+  provenance fallback은 통과**했다. 중앙 `.sha256`가 없는 artifact는 SHA-1
+  sidecar와 pinned PGP fingerprint 서명을 검증하며, 따라서 Task 3 진입 조건을
+  충족한다.
 
 ## Producer provenance
 
@@ -113,8 +113,8 @@ resolved graph에 대한 SHA-256 pin을 보존하며 strict Gradle 실행은 통
 producer DAO/BOM 및 provider BOM, `r2dbc-h2`의 POM/JAR는 중앙 `.sha256` sidecar와
 바이트 digest가 일치했다.
 
-그러나 다음 artifact는 바이트와 `.sha1`/`.asc`는 제공하지만 중앙 `.sha256`
-sidecar가 HTTP 404이다.
+다음 artifact는 바이트와 `.sha1`/`.asc`는 제공하지만 중앙 `.sha256` sidecar가
+HTTP 404이다.
 
 | artifact | `.sha256` | 대체 metadata |
 |---|---:|---|
@@ -122,11 +122,39 @@ sidecar가 HTTP 404이다.
 | `com.h2database:h2:2.4.240` POM | 404 | `.sha1`, `.md5`, `.asc` = 200 |
 | `org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.4.0` POM | 404 | `.sha1`, `.md5`, `.asc` = 200 |
 
-따라서 현재 verification metadata는 strict 실행을 재현하지만, 위 항목은
-중앙 SHA-256 sidecar와 대조할 수 없어 단순 TOFU를 완전히 배제하지 못한다.
-계획의 404 fail-closed 규칙에 따라 이 증거는 BLOCKED이며, 해당 sidecar가
-게시되거나 검증 가능한 중앙 checksum/signature 정책이 합의되기 전에는
-Task 3(전역 catalog/BOM/module 변경)로 진행하지 않는다.
+승인된 fallback 정책으로 다음 스크립트를 실행했다.
+
+```text
+python3 consumer-fixtures/exposed-161-r2dbc-dao/scripts/verify_upstream_provenance.py
+PROVENANCE_OK:h2-2.4.240.jar:mode=sha1+pgp-fallback:sha1=686180ad33981ad943fdc0ab381e619b2c2fdfe5:sha256=29b70e427cc1c40cdc376283adbb0cc62853073797bb5fe5761f81fe73d57ce0:fingerprint=CF6FCDD747FD9C32304B180B58BD11D32974088F
+PROVENANCE_OK:h2-2.4.240.pom:mode=sha1+pgp-fallback:sha1=2ba28731af6e903351f1412fdf77319d2b653050:sha256=27af4b7805856b3170d587e0a02caac93d421f875cfc9497dbf5ffd7f3247a4a:fingerprint=CF6FCDD747FD9C32304B180B58BD11D32974088F
+PROVENANCE_OK:kotlin-plugin-marker-2.4.0.pom:mode=sha1+pgp-fallback:sha1=f1d2e821875ee932c664fca10aec33faff70f836:sha256=d0bdc80cf58cfe204e21d6e2dbcb5045fccb4797b23ad99afe29b668f99e177f:fingerprint=6F538074CCEBF35F28AF9B066A0975F8B1127B83
+UPSTREAM_PROVENANCE_OK:sha256-or-sha1-plus-pgp
+```
+
+각 fallback artifact는 version-controlled metadata의 SHA-256 값, 중앙 SHA-1
+sidecar, pinned public key의 PGP `.asc` 서명을 모두 통과했다. H2의
+미게시 `.module`은 POM/JAR provenance가 검증되는 경우 허용하는 정책으로
+명시했으며, artifact가 새로 게시되면 다음 실행에서 다시 확인한다.
+
+이 fallback audit은 fixture가 직접 선택하거나 plugin resolution에 필요한 H2
+POM/JAR와 Kotlin marker에만 적용한다. 나머지 transitive graph는 Gradle strict
+verification metadata로 고정하며, 각 transitive artifact의 독립 PGP attestation을
+주장하지 않는다.
+
+## CI 등록
+
+`.github/workflows/ci.yml`의 `consumer-fixture-r2dbc-dao` job은 Python 3.11로
+provenance script를 실행한 뒤 published graph, positive compile/test, controlled
+negative opt-in compile을 수행한다. resolution/checksum/diagnostic/test XML은
+`github.sha`와 `github.run_attempt`를 포함한 6개 stage artifact로 업로드한다.
+
+정적 workflow 검증:
+
+```text
+actionlint .github/workflows/ci.yml
+EXIT=0
+```
 
 ## 재현 명령
 
@@ -137,4 +165,5 @@ Task 3(전역 catalog/BOM/module 변경)로 진행하지 않는다.
 ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao compileNoOptInKotlin \
   --refresh-dependencies --dependency-verification=strict \
   --no-daemon --no-configuration-cache
+python3 consumer-fixtures/exposed-161-r2dbc-dao/scripts/verify_upstream_provenance.py
 ```
