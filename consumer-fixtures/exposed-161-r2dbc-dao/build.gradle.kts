@@ -33,6 +33,8 @@ dependencies {
     implementation("org.jetbrains.exposed:exposed-dao-r2dbc")
     implementation("io.github.bluetape4k.exposed:bluetape4k-exposed-r2dbc-dao")
     runtimeOnly("io.r2dbc:r2dbc-h2:1.1.0.RELEASE")
+    testRuntimeOnly("org.postgresql:r2dbc-postgresql:1.1.1.RELEASE")
+    testImplementation("io.r2dbc:r2dbc-pool:1.0.2.RELEASE")
 
     testImplementation("io.github.bluetape4k:bluetape4k-assertions")
     testImplementation("io.github.bluetape4k:bluetape4k-junit5")

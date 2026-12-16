@@ -50,6 +50,22 @@ ARTIFACTS = (
         signer_name="Kotlin Release",
         key_url="https://keys.openpgp.org/vks/v1/by-fingerprint/6F538074CCEBF35F28AF9B066A0975F8B1127B83",
     ),
+    Artifact(
+        label="r2dbc-pool-1.0.2.RELEASE.jar",
+        url="https://repo.maven.apache.org/maven2/io/r2dbc/r2dbc-pool/1.0.2.RELEASE/r2dbc-pool-1.0.2.RELEASE.jar",
+        expected_sha256="a47438b2bbbdcc6fcb6d4ac831cb27a5ea002de092551174692c5a53ec7c85f7",
+        signer_fingerprint="EF6AD6684034B0CB67A9B5714406B84C1661DCD1",
+        signer_name="Mark Paluch",
+        key_url="https://keys.openpgp.org/vks/v1/by-fingerprint/EF6AD6684034B0CB67A9B5714406B84C1661DCD1",
+    ),
+    Artifact(
+        label="r2dbc-pool-1.0.2.RELEASE.pom",
+        url="https://repo.maven.apache.org/maven2/io/r2dbc/r2dbc-pool/1.0.2.RELEASE/r2dbc-pool-1.0.2.RELEASE.pom",
+        expected_sha256="4f35ba4d238293c893d3a8249dceb5ffbd00d48cd03ad4a6f8f4b62c97ab204a",
+        signer_fingerprint="EF6AD6684034B0CB67A9B5714406B84C1661DCD1",
+        signer_name="Mark Paluch",
+        key_url="https://keys.openpgp.org/vks/v1/by-fingerprint/EF6AD6684034B0CB67A9B5714406B84C1661DCD1",
+    ),
 )
 
 
