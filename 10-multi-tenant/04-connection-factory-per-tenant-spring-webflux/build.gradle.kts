@@ -36,6 +36,11 @@ dependencies {
 
     implementation(project(":exposed-r2dbc-shared"))
 
+    // 소비자 계약: Exposed 1.6.1과 published tenant R2DBC adapter.
+    implementation(enforcedPlatform(libs.jetbrains.exposed.bom.consumer))
+    implementation(enforcedPlatform(libs.bluetape4k.exposed.bom.snapshot))
+    implementation(libs.bluetape4k.exposed.tenant.r2dbc.snapshot)
+
     // Exposed
     implementation(libs.jetbrains.exposed.r2dbc)
     implementation(libs.jetbrains.exposed.java.time)

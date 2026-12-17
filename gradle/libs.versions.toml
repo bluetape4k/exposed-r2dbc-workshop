@@ -18,6 +18,9 @@ ktor = "3.5.0"
 spring-modulith = "2.1.0"
 
 exposed = "1.4.0"
+# Consumer contract versions for the tenant R2DBC example.
+exposed-consumer = "1.6.1"
+bluetape4k-exposed-snapshot = "2.2.0-SNAPSHOT"
 
 slf4j = "2.0.18"
 logback = "1.5.32"
@@ -71,6 +74,7 @@ jetbrains-annotations = { module = "org.jetbrains:annotations", version = "26.1.
 
 # Exposed 1.5 multi-row VALUES 검증은 DML 예제 테스트에서만 선택한다.
 jetbrains-exposed-bom = { module = "org.jetbrains.exposed:exposed-bom", version = "1.5.0" }
+jetbrains-exposed-bom-consumer = { module = "org.jetbrains.exposed:exposed-bom", version.ref = "exposed-consumer" }
 
 # Bluetape4k
 bluetape4k-dependencies = { module = "io.github.bluetape4k:bluetape4k-dependencies", version.ref = "bluetape4k-dependencies" }
@@ -86,6 +90,8 @@ exposed-jackson2 = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-j
 exposed-jackson3 = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-jackson3" }
 exposed-batch = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-batch" }
 exposed-r2dbc = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-r2dbc" }
+bluetape4k-exposed-bom-snapshot = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-bom", version.ref = "bluetape4k-exposed-snapshot" }
+bluetape4k-exposed-tenant-r2dbc-snapshot = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-tenant-r2dbc", version.ref = "bluetape4k-exposed-snapshot" }
 bluetape4k-exposed-r2dbc-tests = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-r2dbc-tests" }
 bluetape4k-exposed-spring-boot-r2dbc = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-spring-boot-r2dbc" }
 exposed-r2dbc-redisson = { module = "io.github.bluetape4k.exposed:bluetape4k-exposed-r2dbc-redisson" }

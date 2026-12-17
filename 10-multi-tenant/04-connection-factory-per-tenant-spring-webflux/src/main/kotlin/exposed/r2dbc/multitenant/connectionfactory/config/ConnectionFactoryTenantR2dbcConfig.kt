@@ -3,6 +3,7 @@ package exposed.r2dbc.multitenant.connectionfactory.config
 import exposed.r2dbc.multitenant.connectionfactory.tenant.TenantRoutingConnectionFactory
 import exposed.r2dbc.multitenant.connectionfactory.tenant.Tenants
 import exposed.r2dbc.multitenant.connectionfactory.tenant.Tenants.Tenant
+import io.bluetape4k.exposed.tenant.r2dbc.TenantR2dbcResourceRegistry
 import io.bluetape4k.r2dbc.pool.connectionFactoryOptionsOf
 import io.bluetape4k.r2dbc.pool.connectionPoolOf
 import io.bluetape4k.r2dbc.pool.R2dbcConnectionFactoryRegistry
@@ -20,6 +21,9 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Primary
 import java.time.Duration
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Configures tenant-owned R2DBC connection pools and Exposed databases.
@@ -40,7 +44,7 @@ class ConnectionFactoryTenantR2dbcConfig {
     /**
      * Creates the registry that owns one bounded [ConnectionPool] per tenant.
      */
-    @Bean(destroyMethod = "dispose")
+    @Bean(destroyMethod = "")
     fun tenantConnectionFactoryRegistry(
         properties: TenantConnectionFactoryProperties,
         poolProperties: TenantConnectionPoolProperties,
@@ -56,37 +60,48 @@ class ConnectionFactoryTenantR2dbcConfig {
     }
 
     /**
+     * 구성된 tenant마다 Exposed [R2dbcDatabase] manager를 하나씩 만듭니다.
+     *
+     * published registry가 database manager와 connection-factory registry를
+     * 소유합니다. 종료는 [TenantR2dbcResourceLifecycle]에 위임하여 Spring
+     * shutdown이 reactive close signal의 완료를 기다리게 합니다.
+     */
+    @Bean(destroyMethod = "")
+    fun tenantR2dbcResourceRegistry(
+        registry: R2dbcConnectionFactoryRegistry<Tenant>,
+        properties: TenantConnectionFactoryProperties,
+        databaseCoroutineDispatcher: CoroutineDispatcher,
+    ): TenantR2dbcResourceRegistry<Tenant> = runBlocking(Dispatchers.IO) {
+        withTimeout(30.seconds) {
+            TenantR2dbcResourceRegistry.createOwned(registry) { tenant ->
+                r2dbcConfig(
+                    properties.definitionFor(tenant).url,
+                    databaseCoroutineDispatcher,
+                ).build()
+            }
+        }
+    }
+
+    /** tenant resource 정리를 기다리는 Spring destruction adapter입니다. */
+    @Bean(destroyMethod = "")
+    fun tenantR2dbcResourceLifecycle(
+        registry: TenantR2dbcResourceRegistry<Tenant>,
+    ): TenantR2dbcResourceLifecycle = TenantR2dbcResourceLifecycle(registry)
+
+    /**
      * Exposes the routing connection factory as the primary Spring R2DBC factory.
      */
     @Bean
     @Primary
     fun tenantRoutingConnectionFactory(
-        properties: TenantConnectionFactoryProperties,
         registry: R2dbcConnectionFactoryRegistry<Tenant>,
     ): ConnectionFactory {
-        val defaultTenant = properties.defaultTenant()
         val routingConnectionFactory = TenantRoutingConnectionFactory()
         routingConnectionFactory.setTargetConnectionFactories(registry.routingMap(Tenant::id))
-        routingConnectionFactory.setDefaultTargetConnectionFactory(registry[defaultTenant])
+        routingConnectionFactory.setMetadataConnectionFactory(registry[Tenant.KOREAN])
         routingConnectionFactory.setLenientFallback(false)
         routingConnectionFactory.afterPropertiesSet()
         return routingConnectionFactory
-    }
-
-    /**
-     * Exposed database used by request-path transactions.
-     */
-    @Bean("tenantRoutingDatabase")
-    fun tenantRoutingDatabase(
-        tenantRoutingConnectionFactory: ConnectionFactory,
-        properties: TenantConnectionFactoryProperties,
-        databaseCoroutineDispatcher: CoroutineDispatcher,
-    ): R2dbcDatabase {
-        val defaultUrl = properties.definitionFor(properties.defaultTenant()).url
-        return R2dbcDatabase.connect(
-            tenantRoutingConnectionFactory,
-            r2dbcConfig(defaultUrl, databaseCoroutineDispatcher),
-        )
     }
 
     /**
@@ -94,15 +109,10 @@ class ConnectionFactoryTenantR2dbcConfig {
      */
     @Bean("tenantInitializerDatabases")
     fun tenantInitializerDatabases(
-        registry: R2dbcConnectionFactoryRegistry<Tenant>,
-        properties: TenantConnectionFactoryProperties,
-        databaseCoroutineDispatcher: CoroutineDispatcher,
+        registry: TenantR2dbcResourceRegistry<Tenant>,
     ): Map<Tenant, R2dbcDatabase> =
         Tenants.Tenant.entries.associateWith { tenant ->
-            R2dbcDatabase.connect(
-                registry[tenant],
-                r2dbcConfig(properties.definitionFor(tenant).url, databaseCoroutineDispatcher),
-            )
+            registry.databaseFor(tenant)
         }
 
     private fun poolConfiguration(
@@ -162,14 +172,8 @@ internal fun <T : Any> createTenantPools(
 @ConfigurationProperties(prefix = "app.tenants")
 class TenantConnectionFactoryProperties {
 
-    /** Default tenant used outside the mandatory HTTP tenant-header path. */
-    var defaultTenant: String = Tenants.DEFAULT_TENANT.id
-
     /** Tenant ID to R2DBC connection definition. */
     var definitions: MutableMap<String, TenantConnectionDefinition> = linkedMapOf()
-
-    fun defaultTenant(): Tenant =
-        Tenants.getById(defaultTenant)
 
     fun definitionFor(tenant: Tenant): TenantConnectionDefinition =
         definitions[tenant.id] ?: error("Missing R2DBC definition for tenant '${tenant.id}'")
