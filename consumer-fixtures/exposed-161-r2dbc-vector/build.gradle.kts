@@ -1,4 +1,10 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.artifacts.component.ComponentIdentifier
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
@@ -61,19 +67,99 @@ tasks.withType<KotlinJvmCompile>().configureEach {
     compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
 }
 
+fun ComponentIdentifier.toPublishedCoordinate(): String = when (this) {
+    is ModuleComponentIdentifier -> "$group:$module:$version"
+    is ProjectComponentIdentifier -> error("non-root project components are forbidden: $displayName")
+    else -> error("unsupported component identifier: $displayName")
+}
+
+fun org.gradle.api.artifacts.result.ResolvedComponentResult.toEdgeFrom(): String = when (val id = id) {
+    is ProjectComponentIdentifier -> {
+        check(id.buildTreePath == project.buildTreePath && id.projectPath == project.path) {
+            "non-root project components are forbidden: ${id.displayName}"
+        }
+        "consumer-root"
+    }
+    is ModuleComponentIdentifier -> id.toPublishedCoordinate()
+    else -> error("unsupported dependency-edge source: ${id.displayName}")
+}
+
+tasks.register("writeResolvedGraph") {
+    description = "Writes the approved published R2DBC Vector consumer dependency closure."
+    group = "verification"
+    doLast {
+        val resolutionResult = configurations.testRuntimeClasspath.get().incoming.resolutionResult
+        val componentCoordinates = resolutionResult.allComponents
+            .map { component ->
+                when (val id = component.id) {
+                    is ProjectComponentIdentifier -> {
+                        check(id.buildTreePath == project.buildTreePath && id.projectPath == project.path) {
+                            "non-root project components are forbidden: ${id.displayName}"
+                        }
+                        null
+                    }
+                    is ModuleComponentIdentifier -> id.toPublishedCoordinate()
+                    else -> error("unsupported component identifier: ${id.displayName}")
+                }
+            }
+            .filterNotNull()
+            .toSortedSet()
+        val unresolved = resolutionResult.allDependencies.filterIsInstance<UnresolvedDependencyResult>()
+        check(unresolved.isEmpty()) {
+            "unresolved dependency edges: ${unresolved.map { it.requested.displayName }}"
+        }
+        val edges = resolutionResult.allDependencies
+            .filterIsInstance<ResolvedDependencyResult>()
+            .map { dependency ->
+                val selected = dependency.selected.id as? ModuleComponentIdentifier
+                    ?: error("unsupported dependency-edge target: ${dependency.selected.id.displayName}")
+                JsonOutput.toJson(
+                    listOf(
+                        dependency.from.toEdgeFrom(),
+                        dependency.requested.displayName,
+                        selected.toPublishedCoordinate(),
+                    ),
+                )
+            }
+            .toSortedSet()
+        val output = layout.buildDirectory.file("verification/resolved-dependency-graph.json").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(
+            JsonOutput.prettyPrint(
+                JsonOutput.toJson(
+                    mapOf(
+                        "schemaVersion" to 1,
+                        "configuration" to "testRuntimeClasspath",
+                        "coordinates" to componentCoordinates,
+                        "edges" to edges,
+                    ),
+                ),
+            ),
+        )
+        println("RESOLVED_GRAPH_WRITTEN:${output.absolutePath}")
+    }
+}
+
 val assertPublishedGraph = tasks.register("assertPublishedGraph") {
     description = "Checks the published Exposed 1.6.1 R2DBC Vector consumer graph."
     group = "verification"
     doLast {
         val runtimeClasspath = configurations.testRuntimeClasspath.get()
         val resolution = runtimeClasspath.incoming.resolutionResult
-        val components = resolution
-            .allComponents
-            .mapNotNull { component ->
-                component.moduleVersion?.let { module ->
-                    "${module.group}:${module.name}:${module.version}"
+        val components = resolution.allComponents
+            .map { component ->
+                when (val id = component.id) {
+                    is ProjectComponentIdentifier -> {
+                        check(id.buildTreePath == project.buildTreePath && id.projectPath == project.path) {
+                            "non-root project components are forbidden: ${id.displayName}"
+                        }
+                        null
+                    }
+                    is ModuleComponentIdentifier -> id.toPublishedCoordinate()
+                    else -> error("unsupported component identifier: ${id.displayName}")
                 }
             }
+            .filterNotNull()
             .toSet()
 
         val directComponents = resolution.root.dependencies
@@ -114,7 +200,10 @@ val assertPublishedGraph = tasks.register("assertPublishedGraph") {
             "org.mariadb.jdbc:mariadb-java-client:",
             "com.microsoft.sqlserver:mssql-jdbc:",
             "com.oracle.database.jdbc:ojdbc11:",
-            "com.mysql:mysql-connector-j:",
+            "io.r2dbc:r2dbc-pool:",
+            "io.r2dbc:r2dbc-h2:",
+            "org.postgresql:r2dbc-postgresql:",
+            "org.mariadb:r2dbc-mariadb:",
             "io.github.bluetape4k.exposed:bluetape4k-exposed-jdbc:",
             "io.github.bluetape4k.exposed:bluetape4k-exposed-r2dbc-dao:",
             "org.testcontainers:testcontainers-jdbc:",
@@ -124,8 +213,39 @@ val assertPublishedGraph = tasks.register("assertPublishedGraph") {
         }
         require(forbidden.isEmpty()) { "Forbidden consumer graph components: $forbidden" }
 
+        val unresolved = resolution.allDependencies.filterIsInstance<UnresolvedDependencyResult>()
+        require(unresolved.isEmpty()) {
+            "unresolved dependency edges: ${unresolved.map { it.requested.displayName }}"
+        }
+
+        val closureFile = layout.projectDirectory.file("scripts/approved-dependency-closure.json").asFile
+        require(closureFile.isFile) { "approved dependency closure is missing: ${closureFile.path}" }
+        val closure = JsonSlurper().parse(closureFile) as Map<*, *>
+        val approvedCoordinates = (closure["coordinates"] as List<*>).map { it.toString() }.toSet()
+        require(components == approvedCoordinates) {
+            "selected dependency components differ from approved closure: selected=$components approved=$approvedCoordinates"
+        }
+        val selectedEdges = resolution.allDependencies
+            .filterIsInstance<ResolvedDependencyResult>()
+            .map { dependency ->
+                val selected = dependency.selected.id as? ModuleComponentIdentifier
+                    ?: error("unsupported dependency-edge target: ${dependency.selected.id.displayName}")
+                JsonOutput.toJson(
+                    listOf(
+                        dependency.from.toEdgeFrom(),
+                        dependency.requested.displayName,
+                        selected.toPublishedCoordinate(),
+                    ),
+                )
+            }
+            .toSortedSet()
+        val approvedEdges = (closure["edges"] as List<*>).map { it.toString() }.toSortedSet()
+        require(selectedEdges == approvedEdges) {
+            "selected dependency edges differ from approved closure"
+        }
+
         val localComponents = components.filter { it.startsWith("consumer.fixture:") }
-        require(localComponents == listOf("consumer.fixture:bluetape4k-exposed-r2dbc-vector-consumer:1.0.0")) {
+        require(localComponents.isEmpty()) {
             "Unexpected local project artifacts: $localComponents"
         }
 

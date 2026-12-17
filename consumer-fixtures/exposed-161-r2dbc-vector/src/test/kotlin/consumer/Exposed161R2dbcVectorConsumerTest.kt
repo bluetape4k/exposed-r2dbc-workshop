@@ -12,6 +12,8 @@ import io.bluetape4k.exposed.mysql8.vector.MysqlVectorSupport
 import io.bluetape4k.exposed.mysql8.vector.mysqlCosineDistance
 import io.bluetape4k.exposed.mysql8.vector.mysqlVector
 import io.bluetape4k.junit5.coroutines.runSuspendIO
+import io.mockk.every
+import io.mockk.mockk
 import io.r2dbc.spi.ConnectionFactory
 import io.r2dbc.spi.ConnectionFactories
 import kotlinx.coroutines.CancellationException
@@ -23,10 +25,17 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.core.CustomFunction
+import org.jetbrains.exposed.v1.core.DatabaseApi
+import org.jetbrains.exposed.v1.core.InternalApi
 import org.jetbrains.exposed.v1.core.QueryBuilder
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.core.Transaction
+import org.jetbrains.exposed.v1.core.Version
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.transactions.withThreadLocalTransaction
+import org.jetbrains.exposed.v1.core.vendors.DatabaseDialect
+import org.jetbrains.exposed.v1.core.vendors.MysqlDialect
 import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
 import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabaseConfig
 import org.jetbrains.exposed.v1.r2dbc.SchemaUtils
@@ -103,6 +112,34 @@ class Exposed161R2dbcVectorConsumerTest {
     }
 
     @Test
+    @OptIn(InternalApi::class)
+    fun `unsupported MySQL version rejects SQL, literal, and parameter rendering`() {
+        withMockDatabase(MysqlDialect(), Version(8, 4, 0)) {
+            MysqlVectorSupport.isSupported().shouldBeFalse()
+            assertFailsWith<IllegalStateException> { MysqlVectorSupport.requireSupported() }
+            assertFailsWith<IllegalStateException> { VectorRows.embedding.columnType.sqlType() }
+            assertFailsWith<IllegalStateException> {
+                VectorRows.embedding.columnType.valueToString(floatArrayOf(0f, 0f, 0f))
+            }
+            assertFailsWith<IllegalStateException> {
+                VectorRows.embedding.columnType.parameterMarker(floatArrayOf(0f, 0f, 0f))
+            }
+        }
+    }
+
+    @Test
+    @OptIn(InternalApi::class)
+    fun `unsupported dialect rejects SQL and distance expression rendering`() {
+        withMockDatabase(mockk<DatabaseDialect>(), Version(9, 0, 0)) {
+            MysqlVectorSupport.isSupported().shouldBeFalse()
+            assertFailsWith<IllegalStateException> { VectorRows.embedding.columnType.sqlType() }
+            assertFailsWith<IllegalStateException> {
+                VectorRows.embedding.mysqlCosineDistance(floatArrayOf(0f, 0f, 0f))
+            }
+        }
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named = "MYSQL_VECTOR_RUN", matches = "true")
     fun `MySQL 9 R2DBC vectors round trip and materialize Flow before transaction closes`() = runSuspendIO {
         withVectorTable {
@@ -166,7 +203,7 @@ class Exposed161R2dbcVectorConsumerTest {
                 withTimeout(10_000) { actionStarted.await() }
                 withTimeout(10_000) { job.cancelAndJoin() }
                 job.isCancelled.shouldBeTrue()
-                failure.await().shouldBeInstanceOf<CancellationException>()
+                withTimeout(10_000) { failure.await() }.shouldBeInstanceOf<CancellationException>()
             }
 
             suspendTransaction(db = db) {
@@ -213,6 +250,17 @@ class Exposed161R2dbcVectorConsumerTest {
 
     private fun requireDatabase(): R2dbcDatabase = database ?: error("MYSQL_VECTOR_RUN=true is required")
 
+    @OptIn(InternalApi::class)
+    private fun withMockDatabase(dialect: DatabaseDialect, version: Version, block: () -> Unit) {
+        val transaction = mockk<Transaction>()
+        val database = mockk<DatabaseApi>()
+        every { transaction.db } returns database
+        every { transaction.transactionId } returns "vector-consumer-boundary"
+        every { database.dialect } returns dialect
+        every { database.version } returns version
+        withThreadLocalTransaction(transaction, block)
+    }
+
     private suspend fun withVectorTable(block: suspend () -> Unit) {
         val db = requireDatabase()
         suspendTransaction(db = db) { SchemaUtils.create(VectorRows) }
@@ -224,10 +272,10 @@ class Exposed161R2dbcVectorConsumerTest {
     }
 
     /**
-     * asyncer R2DBC MySQL 1.4.1 exposes native VECTOR values as an UNKNOWN
-     * codec.  MySQL's textual projection keeps this consumer example honest:
-     * writes still use the published VECTOR column type, while reads exercise
-     * the server-supported conversion explicitly.
+     * asyncer R2DBC MySQL 1.4.1은 native VECTOR 결과를 UNKNOWN codec으로
+     * 노출한다. MySQL text projection을 사용하면 저장은 게시된 VECTOR
+     * column type으로 수행하면서 조회는 서버 변환 계약을 명시적으로
+     * 검증할 수 있다.
      */
     private fun parseVector(value: String?): FloatArray? {
         if (value == null) return null
