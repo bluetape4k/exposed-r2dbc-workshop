@@ -8,14 +8,14 @@ import exposed.r2dbc.multitenant.connectionfactory.tenant.TenantTransactionExecu
 import exposed.r2dbc.multitenant.connectionfactory.tenant.Tenants.Tenant
 import io.bluetape4k.assertions.shouldBeEqualTo
 import io.bluetape4k.assertions.shouldNotBeNull
+import io.bluetape4k.exposed.tenant.r2dbc.TenantR2dbcResourceRegistry
 import exposed.r2dbc.shared.config.h2ConnectionFactoryOptions
 import io.bluetape4k.r2dbc.pool.connectionPoolOf
 import io.bluetape4k.r2dbc.pool.R2dbcConnectionFactoryRegistry
 import io.r2dbc.pool.ConnectionPool
-import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.context.ApplicationContext
 import java.time.Duration
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
@@ -23,22 +23,34 @@ import kotlin.test.assertNotSame
 class ConnectionFactoryTenantR2dbcConfigTest(
     @param:Autowired private val actorController: ActorController,
     @param:Autowired private val registry: R2dbcConnectionFactoryRegistry<Tenant>,
+    @param:Autowired private val tenantResourceRegistry: TenantR2dbcResourceRegistry<Tenant>,
     @param:Autowired private val dataInitializer: DataInitializer,
     @param:Autowired private val tenantInitializer: TenantInitializer,
     @param:Autowired private val transactionExecutor: TenantTransactionExecutor,
     @param:Autowired private val properties: TenantConnectionFactoryProperties,
-    @param:Qualifier("tenantRoutingDatabase")
-    @param:Autowired private val tenantRoutingDatabase: R2dbcDatabase,
+    @param:Autowired private val applicationContext: ApplicationContext,
 ): AbstractMultitenantTest() {
 
     @Test
     fun `context loading`() {
         actorController.shouldNotBeNull()
         registry.shouldNotBeNull()
+        tenantResourceRegistry.shouldNotBeNull()
         dataInitializer.shouldNotBeNull()
         tenantInitializer.shouldNotBeNull()
         transactionExecutor.shouldNotBeNull()
-        tenantRoutingDatabase.shouldNotBeNull()
+    }
+
+    @Test
+    fun `no global routing database bean is exposed`() {
+        applicationContext.containsBean("tenantRoutingDatabase") shouldBeEqualTo false
+    }
+
+    @Test
+    fun `tenant resource registry exposes exact tenant databases`() {
+        tenantResourceRegistry.configuredTenants shouldBeEqualTo setOf(Tenant.KOREAN, Tenant.ENGLISH)
+        tenantResourceRegistry.databaseFor(Tenant.KOREAN).shouldNotBeNull()
+        tenantResourceRegistry.databaseFor(Tenant.ENGLISH).shouldNotBeNull()
     }
 
     @Test

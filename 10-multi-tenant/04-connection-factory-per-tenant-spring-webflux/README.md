@@ -13,9 +13,11 @@ This module demonstrates **connection-factory-per-tenant** isolation:
 - Supported tenants are `korean` and `english`.
 - Each tenant uses a different H2 in-memory database URL.
 - Spring R2DBC routes connections through `AbstractRoutingConnectionFactory`.
-- Exposed transactions always use an explicit routing `R2dbcDatabase`.
-- Startup initialization uses explicit tenant databases backed by the same
+- `TenantR2dbcResourceRegistry.databaseFor(tenant)` selects the exact Exposed
+  `R2dbcDatabase` before `suspendTransaction(db = databaseFor(tenant))` starts.
+- Startup initialization reuses those tenant databases backed by the same
   registry-owned pools.
+- Missing or unknown tenant context fails closed; there is no default datasource.
 
 ![Connection Factory Per Tenant architecture](../../docs/images/readme-diagrams/10-multi-tenant-04-connection-factory-per-tenant-architecture-01.png)
 
@@ -39,12 +41,25 @@ Compared with
 This module does not implement tenant authorization. Until issue #40 adds
 Spring Security, any client that knows a valid tenant ID can select that tenant.
 
+## Published consumer contract
+
+The example consumes the published development line explicitly:
+
+| Component | Coordinate |
+|---|---|
+| JetBrains Exposed | `org.jetbrains.exposed:exposed-bom:1.6.1` |
+| Bluetape4k tenant R2DBC adapter | `io.github.bluetape4k.exposed:bluetape4k-exposed-tenant-r2dbc:2.2.0-SNAPSHOT` |
+
+The adapter provides `TenantR2dbcResourceRegistry`. `createBorrowed` closes
+Exposed database managers while leaving shared factories open; `createOwned`
+also closes the input registry. Both paths use `closeSuspending()` so Spring
+shutdown awaits the reactive cleanup signal.
+
 ## Configuration
 
 ```yaml
 app:
   tenants:
-    default-tenant: korean
     definitions:
       korean:
         url: r2dbc:h2:mem:///tenant_cf_korean;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
@@ -79,14 +94,15 @@ TenantId and binds it with ReactorTenantContext.withTenant in the immutable
 subscription Context; TenantRoutingConnectionFactory reads the same provider key
 with currentOrNull(contextView).
 
-The default korean tenant is used only outside the mandatory HTTP-header path. It
-is application configuration, not a default inside the shared carrier. The
-deterministic tests also cover interleaved subscriptions, nested derived
-contexts, cancellation, missing context, and no context leakage.
+There is no default tenant outside the mandatory HTTP-header path. A missing
+Reactor lookup key produces `IllegalStateException`, and an unknown key is also
+rejected by `setLenientFallback(false)`. The deterministic tests cover
+interleaved subscriptions, nested derived contexts, cancellation, missing
+context, and no context leakage.
 
-Outside the HTTP path, the routing factory can use the configured default tenant
-when no Reactor lookup key is present. If an unknown lookup key is emitted,
-`setLenientFallback(false)` makes routing fail.
+The JDBC counterpart documents the same fail-closed policy in
+[`05-database-per-tenant-spring-web`](https://github.com/bluetape4k/exposed-workshop/tree/develop/10-multi-tenant/05-database-per-tenant-spring-web)
+([issue #285](https://github.com/bluetape4k/exposed-workshop/issues/285)).
 
 ## Run
 
@@ -105,7 +121,9 @@ The same actor ID returns different tenant-specific fixture data.
 
 ```bash
 ./gradlew :04-connection-factory-per-tenant-spring-webflux:compileKotlin --warning-mode all --console=plain
-repo-test-summary -- ./gradlew :04-connection-factory-per-tenant-spring-webflux:test "-PuseDB=H2" --continue --console=plain
+./gradlew :04-connection-factory-per-tenant-spring-webflux:test -PuseDB=H2 --no-daemon --console=plain
+./gradlew :04-connection-factory-per-tenant-spring-webflux:test -PuseDB=POSTGRESQL \
+  --tests '*PostgreSQLTenantR2dbcResourceContractTest' --no-daemon --console=plain
 ```
 
 Root CI runs `./gradlew test`, so this H2-only module is covered by PR CI. It is

@@ -5,9 +5,6 @@ package exposed.r2dbc.multitenant.connectionfactory.tenant
  */
 object Tenants {
 
-    /** Default tenant used only outside the mandatory HTTP tenant-header path. */
-    val DEFAULT_TENANT: Tenant = Tenant.KOREAN
-
     /**
      * Supported example tenants.
      */

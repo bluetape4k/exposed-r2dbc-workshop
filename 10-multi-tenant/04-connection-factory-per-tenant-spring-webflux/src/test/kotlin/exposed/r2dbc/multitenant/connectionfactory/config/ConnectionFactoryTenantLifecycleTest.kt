@@ -2,10 +2,13 @@ package exposed.r2dbc.multitenant.connectionfactory.config
 
 import exposed.r2dbc.multitenant.connectionfactory.tenant.Tenants.Tenant
 import exposed.r2dbc.shared.config.h2ConnectionFactoryOptions
+import io.bluetape4k.exposed.tenant.r2dbc.TenantR2dbcResourceRegistry
+import io.bluetape4k.junit5.coroutines.runSuspendIO
 import io.bluetape4k.r2dbc.pool.R2dbcConnectionFactoryRegistry
 import io.bluetape4k.r2dbc.pool.connectionPoolOf
 import io.r2dbc.pool.ConnectionPool
-import org.awaitility.kotlin.await
+import org.jetbrains.exposed.v1.core.vendors.H2Dialect
+import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabaseConfig
 import org.springframework.boot.test.context.TestConfiguration
 import org.junit.jupiter.api.Test
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
@@ -15,24 +18,26 @@ import java.time.Duration
 class ConnectionFactoryTenantLifecycleTest {
 
     @Test
-    fun `spring destroy method disposes registry-owned pools`() {
+    fun `spring destroy waits for tenant registry close and disposes owned pools`() = runSuspendIO {
         val korean = testPool("spring_lifecycle_korean")
         val english = testPool("spring_lifecycle_english")
-        val registry = R2dbcConnectionFactoryRegistry.owned(
+        val connectionFactories = R2dbcConnectionFactoryRegistry.owned(
             mapOf(
                 Tenant.KOREAN to korean,
                 Tenant.ENGLISH to english,
             ),
         )
-        RegistryLifecycleHolder.registry = registry
-
-        AnnotationConfigApplicationContext(RegistryLifecycleConfiguration::class.java).use { context ->
-            context.getBean(R2dbcConnectionFactoryRegistry::class.java)
+        RegistryLifecycleHolder.registry = TenantR2dbcResourceRegistry.createOwned(connectionFactories) {
+            R2dbcDatabaseConfig { explicitDialect = H2Dialect() }.build()
         }
 
-        await.atMost(Duration.ofSeconds(5))
-            .pollInterval(Duration.ofMillis(100))
-            .until { registry.isDisposed() && korean.isDisposed && english.isDisposed }
+        AnnotationConfigApplicationContext(RegistryLifecycleConfiguration::class.java).use { context ->
+            context.getBean(TenantR2dbcResourceLifecycle::class.java)
+        }
+
+        check(korean.isDisposed && english.isDisposed) {
+            "Spring context close must await owned tenant pool disposal"
+        }
     }
 
     private fun testPool(databaseName: String): ConnectionPool =
@@ -46,13 +51,13 @@ class ConnectionFactoryTenantLifecycleTest {
 }
 
 private object RegistryLifecycleHolder {
-    lateinit var registry: R2dbcConnectionFactoryRegistry<Tenant>
+    lateinit var registry: TenantR2dbcResourceRegistry<Tenant>
 }
 
 @TestConfiguration(proxyBeanMethods = false)
 private class RegistryLifecycleConfiguration {
 
-    @Bean(destroyMethod = "dispose")
-    fun isolatedRegistry(): R2dbcConnectionFactoryRegistry<Tenant> =
-        RegistryLifecycleHolder.registry
+    @Bean(destroyMethod = "")
+    fun tenantR2dbcResourceLifecycle(): TenantR2dbcResourceLifecycle =
+        TenantR2dbcResourceLifecycle(RegistryLifecycleHolder.registry)
 }

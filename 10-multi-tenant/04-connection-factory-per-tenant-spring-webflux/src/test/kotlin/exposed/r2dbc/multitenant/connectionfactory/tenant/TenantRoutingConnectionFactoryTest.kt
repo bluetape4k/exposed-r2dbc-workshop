@@ -42,14 +42,12 @@ class TenantRoutingConnectionFactoryTest {
     }
 
     @Test
-    fun `no reactor tenant uses default tenant factory`() {
+    fun `missing reactor tenant fails without default fallback`() {
         val factory = routingFactory()
 
         StepVerifier
             .create(Mono.from(factory.create()))
-            .expectErrorSatisfies {
-                (it as SelectedTenantException).tenantId shouldBeEqualTo Tenants.Tenant.KOREAN.id
-            }
+            .expectError(IllegalStateException::class.java)
             .verify()
     }
 
@@ -97,7 +95,6 @@ class TenantRoutingConnectionFactoryTest {
                     Tenants.Tenant.ENGLISH.id to english,
                 ),
             )
-            setDefaultTargetConnectionFactory(korean)
             setLenientFallback(false)
             afterPropertiesSet()
         }

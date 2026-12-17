@@ -1,35 +1,39 @@
 package exposed.r2dbc.multitenant.connectionfactory.tenant
 
-import kotlinx.coroutines.currentCoroutineContext
+import io.bluetape4k.exposed.tenant.r2dbc.TenantR2dbcResourceRegistry
+import io.bluetape4k.tenant.reactor.ReactorTenantContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.reactor.ReactorContext
 import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.mono
-import org.jetbrains.exposed.v1.r2dbc.R2dbcDatabase
 import org.jetbrains.exposed.v1.r2dbc.transactions.suspendTransaction
-import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
 import reactor.core.publisher.Mono
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Executes request-path Exposed work against the explicit tenant routing database.
+ * Reactor context에서 선택한 정확한 tenant database로 request-path Exposed
+ * 작업을 실행합니다. 기본 tenant fallback은 없습니다.
  */
 @Component
 class TenantTransactionExecutor(
-    @param:Qualifier("tenantRoutingDatabase")
-    private val tenantRoutingDatabase: R2dbcDatabase,
+    private val tenantResourceRegistry: TenantR2dbcResourceRegistry<Tenants.Tenant>,
 ) {
 
     /**
-     * Runs [statement] while preserving Reactor tenant context for the routing factory.
+     * Reactor tenant context를 보존하고 transaction을 열기 전에 해당 Exposed
+     * database를 선택하여 [statement]를 실행합니다.
      */
     suspend fun <T> execute(statement: suspend () -> T): T {
         val coroutineContext = currentCoroutineContext()
         val result = Mono.deferContextual<ResultBox<T>> { contextView ->
             val bridgedContext = coroutineContext.withReactorContext(ReactorContext(contextView))
             mono(bridgedContext) {
-                suspendTransaction(db = tenantRoutingDatabase) {
+                val tenantId = ReactorTenantContext.currentOrNull(contextView)?.value
+                    ?: error("Tenant context is required for an Exposed R2DBC transaction")
+                val tenant = Tenants.getById(tenantId)
+                suspendTransaction(db = tenantResourceRegistry.databaseFor(tenant)) {
                     ResultBox(statement())
                 }
             }
