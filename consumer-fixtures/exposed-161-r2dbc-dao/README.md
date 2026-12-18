@@ -17,6 +17,9 @@ and JDBC DAO exclusion are tested without project dependency substitution.
 - `reload(entity, flush = true)` and the change-tracking flush boundary.
 - Flow cancellation, rollback of a tentative child, and reuse of a caller-owned
   pool with one connection.
+- Published ID wrappers for Kotlin `Uuid`, Java `UUID`, KSUID, KSUID-millis,
+  Snowflake, ULID, and time-based UUID Base62 IDs, including H2 creation,
+  lookup, `forIds`, relation `Flow`, deletion, and sort behavior.
 - A sequential PostgreSQL contract test, enabled only when
   `R2DBC_POSTGRESQL_URL` points to a dedicated database.
 - Published graph assertion, JDBC DAO exclusion, and the expected
@@ -24,8 +27,9 @@ and JDBC DAO exclusion are tested without project dependency substitution.
 
 Entity and relation `Flow` values are consumed before the transaction closes.
 The fixture does not create or close the application's `R2dbcDatabase` or pool
-until the test owns their cleanup. Candidate 5 ID strategy wrappers remain an
-independent example and are not folded into this fixture's contract.
+until the test owns their cleanup. The ID wrapper contract is the published
+consumer counterpart for [exposed-workshop#287](https://github.com/bluetape4k/exposed-workshop/issues/287)
+and is tracked by [exposed-r2dbc-workshop#251](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/251).
 
 ## Run
 
@@ -48,14 +52,31 @@ sequential lane and is enabled explicitly so a missing PostgreSQL environment
 is recorded as a skip rather than presented as a passing H2 result:
 
 ```bash
-R2DBC_POSTGRESQL_URL='r2dbc:postgresql://user:pass@host:5432/database' \\
-  ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \\
-  --tests 'consumer.Exposed161R2dbcDaoConsumerTest.published R2DBC DAO contract runs sequentially on PostgreSQL' \\
+R2DBC_POSTGRESQL_URL='r2dbc:postgresql://user:pass@host:5432/database' \
+  ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \
+  --tests 'consumer.Exposed161R2dbcDaoConsumerTest.published R2DBC DAO contract runs sequentially on PostgreSQL' \
   --dependency-verification=strict --no-daemon --no-configuration-cache
 ```
 
 Run this command sequentially against a dedicated PostgreSQL database; the
 test does not create or own the server process.
+
+The published ID wrapper contract can be run independently on H2:
+
+```bash
+./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \
+  --tests 'consumer.Exposed161R2dbcDaoIdConsumerTest.published ID wrapper가 H2 R2DBC에서 생성 조회 관계 삭제와 정렬을 제공한다' \
+  --dependency-verification=strict --no-daemon --no-configuration-cache
+```
+
+Its PostgreSQL counterpart is opt-in and sequential:
+
+```bash
+R2DBC_POSTGRESQL_URL='r2dbc:postgresql://user:pass@host:5432/database' \
+  ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \
+  --tests 'consumer.Exposed161R2dbcDaoIdConsumerTest.published ID wrapper contract runs sequentially on PostgreSQL' \
+  --dependency-verification=strict --no-daemon --no-configuration-cache
+```
 
 ## Provenance
 

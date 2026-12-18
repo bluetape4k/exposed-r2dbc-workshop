@@ -153,6 +153,18 @@ The tests in this module demonstrate record creation, batch insertion, and retri
 ./gradlew :07-exposed-r2dbc-custom-entities:test --tests "exposed.r2dbc.examples.custom.entities.TimebasedUUIDTableTest"
 ```
 
+## Published R2DBC DAO consumer boundary
+
+The examples above use this workshop's root catalog. The published-coordinate
+consumer contract for Exposed 1.6.1 R2DBC DAO wrappers is kept isolated in the
+[consumer fixture](../../consumer-fixtures/exposed-161-r2dbc-dao/README.md).
+It verifies Kotlin `Uuid` and Java `UUID` as distinct APIs, all supported ID
+wrappers, relation `Flow`, lookup, deletion, and sort behavior on H2, with an
+opt-in sequential PostgreSQL contract. See
+[exposed-r2dbc-workshop#251](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/251)
+and the JDBC counterpart
+[exposed-workshop#287](https://github.com/bluetape4k/exposed-workshop/issues/287).
+
 ## References
 
 - [Custom IdTable & Entities](https://debop.notion.site/Custom-Table-Entities-1c32744526b0804bad10ea3a0dce6c13)
