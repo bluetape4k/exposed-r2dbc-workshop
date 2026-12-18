@@ -155,6 +155,19 @@ transaction {
 ./gradlew :07-exposed-r2dbc-custom-entities:test --tests "exposed.r2dbc.examples.custom.entities.TimebasedUUIDTableTest"
 ```
 
+## Published R2DBC DAO consumer 경계
+
+위 예제는 workshop 루트 catalog를 사용한다. Exposed 1.6.1 R2DBC DAO
+wrapper의 published-coordinate consumer 계약은
+[consumer fixture](../../consumer-fixtures/exposed-161-r2dbc-dao/README.ko.md)에
+격리되어 있다. 이 fixture는 Kotlin `Uuid`와 Java `UUID`를 서로 다른 API로
+검증하고, H2에서 지원되는 모든 ID wrapper, 관계 `Flow`, 조회, 삭제, 정렬
+동작을 확인하며, PostgreSQL 계약은 명시적인 순차 실행으로 제공한다.
+[exposed-r2dbc-workshop#251](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/251)과
+JDBC counterpart인
+[exposed-workshop#287](https://github.com/bluetape4k/exposed-workshop/issues/287)을
+참고한다.
+
 ## 참고 자료
 
 - [Custom IdTable & Entities](https://debop.notion.site/Custom-Table-Entities-1c32744526b0804bad10ea3a0dce6c13)

@@ -17,6 +17,9 @@ graph, opt-in 경계, JDBC DAO 비유입을 검증한다.
 - 변경 추적 flush 경계와 `reload(entity, flush = true)`를 검증한다.
 - Flow cancellation, tentative child rollback, 단일 connection caller-owned
   pool 재사용을 검증한다.
+- Kotlin `Uuid`, Java `UUID`, KSUID, KSUID-millis, Snowflake, ULID,
+  time-based UUID Base62 ID용 published wrapper를 검증한다. H2에서 생성,
+  조회, `forIds`, 관계 `Flow`, 삭제, 정렬 계약을 포함한다.
 - `R2DBC_POSTGRESQL_URL`이 전용 데이터베이스를 가리킬 때만 활성화되는
   PostgreSQL 순차 계약 테스트를 제공한다.
 - published graph, JDBC DAO 제외, `ExperimentalR2dbcDaoApi` 미옵트인 컴파일
@@ -24,8 +27,11 @@ graph, opt-in 경계, JDBC DAO 비유입을 검증한다.
 
 Entity와 관계 `Flow`는 transaction이 닫히기 전에 수집한다. 애플리케이션이
 소유한 `R2dbcDatabase`와 pool의 생성·종료는 fixture의 caller-owned lifecycle
-계약에 따라 테스트가 명시적으로 정리한다. 후보 5 ID 전략 wrapper 예제는
-독립 항목이며 이 fixture 계약에 합치지 않는다.
+계약에 따라 테스트가 명시적으로 정리한다. ID wrapper 계약은
+[exposed-workshop#287](https://github.com/bluetape4k/exposed-workshop/issues/287)의
+published consumer counterpart이며
+[exposed-r2dbc-workshop#251](https://github.com/bluetape4k/exposed-r2dbc-workshop/issues/251)에서
+추적한다.
 
 ## 실행
 
@@ -47,14 +53,31 @@ fixture의 기본 DB는 H2 R2DBC다. PostgreSQL 계약은 순차 lane에서 명�
 사유를 별도로 기록한다.
 
 ```bash
-R2DBC_POSTGRESQL_URL='r2dbc:postgresql://user:pass@host:5432/database' \\
-  ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \\
-  --tests 'consumer.Exposed161R2dbcDaoConsumerTest.published R2DBC DAO contract runs sequentially on PostgreSQL' \\
+R2DBC_POSTGRESQL_URL='r2dbc:postgresql://user:pass@host:5432/database' \
+  ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \
+  --tests 'consumer.Exposed161R2dbcDaoConsumerTest.published R2DBC DAO contract runs sequentially on PostgreSQL' \
   --dependency-verification=strict --no-daemon --no-configuration-cache
 ```
 
 이 명령은 전용 PostgreSQL 데이터베이스에 대해 순차적으로 실행한다. 테스트가
 서버 프로세스를 생성하거나 소유하지는 않는다.
+
+published ID wrapper 계약은 H2에서 독립적으로 실행할 수 있다.
+
+```bash
+./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \
+  --tests 'consumer.Exposed161R2dbcDaoIdConsumerTest.published ID wrapper가 H2 R2DBC에서 생성 조회 관계 삭제와 정렬을 제공한다' \
+  --dependency-verification=strict --no-daemon --no-configuration-cache
+```
+
+PostgreSQL counterpart는 명시적으로 활성화하고 순차 실행한다.
+
+```bash
+R2DBC_POSTGRESQL_URL='r2dbc:postgresql://user:pass@host:5432/database' \
+  ./gradlew -p consumer-fixtures/exposed-161-r2dbc-dao test \
+  --tests 'consumer.Exposed161R2dbcDaoIdConsumerTest.published ID wrapper contract runs sequentially on PostgreSQL' \
+  --dependency-verification=strict --no-daemon --no-configuration-cache
+```
 
 ## Provenance
 
