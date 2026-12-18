@@ -76,46 +76,7 @@ class Exposed161R2dbcDaoIdConsumerTest {
                     RelationshipChildren,
                 )
 
-                val kotlinUuid = KotlinUuidRow.newSuspend { name = "kotlin" }
-                val javaUuid = JavaUuidRow.newSuspend { name = "java" }
-                val base62 = Base62Row.newSuspend { name = "base62" }
-                val ulid = UlidRow.newSuspend { name = "ulid" }
-                val ksuid = KsuidRow.newSuspend { name = "ksuid" }
-                val ksuidMillis = KsuidMillisRow.newSuspend { name = "ksuid-millis" }
-                val snowflakes = List(3) { index ->
-                    SnowflakeRow.newSuspend { name = "snowflake-$index" }
-                }
-
-                KotlinUuidRow.findById(kotlinUuid.id).shouldNotBeNull().name shouldBeEqualTo "kotlin"
-                JavaUuidRow.findById(javaUuid.id).shouldNotBeNull().name shouldBeEqualTo "java"
-                Base62Row.findById(base62.id).shouldNotBeNull().name shouldBeEqualTo "base62"
-                UlidRow.findById(ulid.id).shouldNotBeNull().name shouldBeEqualTo "ulid"
-                KsuidRow.findById(ksuid.id).shouldNotBeNull().name shouldBeEqualTo "ksuid"
-                KsuidMillisRow.findById(ksuidMillis.id).shouldNotBeNull().name shouldBeEqualTo "ksuid-millis"
-                SnowflakeRow.findById(snowflakes.first().id).shouldNotBeNull().name shouldBeEqualTo "snowflake-0"
-                snowflakes.forEach { it.id.value shouldBeGreaterThan 0L }
-
-                val sortedSnowflakeIds = SnowflakeRow
-                    .all()
-                    .orderBy(SnowflakeRows.id to SortOrder.ASC)
-                    .toList()
-                    .map { it.id.value }
-                sortedSnowflakeIds shouldBeEqualTo snowflakes.map { it.id.value }.sorted()
-
-                val parent = RelationshipParent.newSuspend { name = "parent" }
-                RelationshipChild.newSuspend {
-                    name = "child"
-                    this.parent.set(parent)
-                }
-                parent.children.toList().map { it.name } shouldBeEqualTo listOf("child")
-
-                Base62Row.forIds(listOf(base62.id.value, base62.id.value, "missing"))
-                    .toList()
-                    .map { it.id.value } shouldBeEqualTo listOf(base62.id.value)
-                UlidRow.forIds(listOf(ulid.id.value)).toList().single().name shouldBeEqualTo "ulid"
-
-                base62.delete()
-                Base62Row.findById(base62.id) shouldBeEqualTo null
+                exerciseIdWrappers("h2")
             }
         }
     }
@@ -156,33 +117,7 @@ class Exposed161R2dbcDaoIdConsumerTest {
                     RelationshipChildren,
                 )
 
-                val kotlinUuid = KotlinUuidRow.newSuspend { name = "postgres-kotlin" }
-                val javaUuid = JavaUuidRow.newSuspend { name = "postgres-java" }
-                val base62 = Base62Row.newSuspend { name = "postgres-base62" }
-                val ulid = UlidRow.newSuspend { name = "postgres-ulid" }
-                val ksuid = KsuidRow.newSuspend { name = "postgres-ksuid" }
-                val ksuidMillis = KsuidMillisRow.newSuspend { name = "postgres-ksuid-millis" }
-                val snowflakes = List(3) { index ->
-                    SnowflakeRow.newSuspend { name = "postgres-snowflake-$index" }
-                }
-
-                KotlinUuidRow.forIds(listOf(kotlinUuid.id.value)).toList().single().name shouldBeEqualTo "postgres-kotlin"
-                JavaUuidRow.findById(javaUuid.id).shouldNotBeNull().name shouldBeEqualTo "postgres-java"
-                Base62Row.findById(base62.id).shouldNotBeNull().name shouldBeEqualTo "postgres-base62"
-                UlidRow.findById(ulid.id).shouldNotBeNull().name shouldBeEqualTo "postgres-ulid"
-                KsuidRow.findById(ksuid.id).shouldNotBeNull().name shouldBeEqualTo "postgres-ksuid"
-                KsuidMillisRow.findById(ksuidMillis.id).shouldNotBeNull().name shouldBeEqualTo "postgres-ksuid-millis"
-                SnowflakeRow.findById(snowflakes.first().id).shouldNotBeNull().name shouldBeEqualTo "postgres-snowflake-0"
-
-                val parent = RelationshipParent.newSuspend { name = "postgres-parent" }
-                RelationshipChild.newSuspend {
-                    name = "postgres-child"
-                    this.parent.set(parent)
-                }
-                parent.children.toList().map { it.name } shouldBeEqualTo listOf("postgres-child")
-
-                base62.delete()
-                Base62Row.findById(base62.id) shouldBeEqualTo null
+                exerciseIdWrappers("postgres")
             }
         } finally {
             try {
@@ -211,6 +146,92 @@ class Exposed161R2dbcDaoIdConsumerTest {
             TransactionManager.closeAndUnregister(database)
         }
     }
+}
+
+private suspend fun exerciseIdWrappers(prefix: String) {
+    val kotlinUuids = List(3) { index ->
+        KotlinUuidRow.newSuspend { name = "$prefix-kotlin-$index" }
+    }
+    val javaUuids = List(3) { index ->
+        JavaUuidRow.newSuspend { name = "$prefix-java-$index" }
+    }
+    val base62s = List(3) { index ->
+        Base62Row.newSuspend { name = "$prefix-base62-$index" }
+    }
+    val ulids = List(3) { index ->
+        UlidRow.newSuspend { name = "$prefix-ulid-$index" }
+    }
+    val ksuids = List(3) { index ->
+        KsuidRow.newSuspend { name = "$prefix-ksuid-$index" }
+    }
+    val ksuidMillis = List(3) { index ->
+        KsuidMillisRow.newSuspend { name = "$prefix-ksuid-millis-$index" }
+    }
+    val snowflakes = List(3) { index ->
+        SnowflakeRow.newSuspend { name = "$prefix-snowflake-$index" }
+    }
+
+    KotlinUuidRow.findById(kotlinUuids.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-kotlin-0"
+    JavaUuidRow.findById(javaUuids.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-java-0"
+    Base62Row.findById(base62s.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-base62-0"
+    UlidRow.findById(ulids.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-ulid-0"
+    KsuidRow.findById(ksuids.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-ksuid-0"
+    KsuidMillisRow.findById(ksuidMillis.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-ksuid-millis-0"
+    SnowflakeRow.findById(snowflakes.first().id).shouldNotBeNull().name shouldBeEqualTo "$prefix-snowflake-0"
+    snowflakes.forEach { it.id.value shouldBeGreaterThan 0L }
+
+    KotlinUuidRow.all().orderBy(KotlinUuidRows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        kotlinUuids.map { it.id.value }.sorted()
+    JavaUuidRow.all().orderBy(JavaUuidRows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        javaUuids.map { it.id.value }.sorted()
+    Base62Row.all().orderBy(Base62Rows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        base62s.map { it.id.value }.sorted()
+    UlidRow.all().orderBy(UlidRows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        ulids.map { it.id.value }.sorted()
+    KsuidRow.all().orderBy(KsuidRows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        ksuids.map { it.id.value }.sorted()
+    KsuidMillisRow.all().orderBy(KsuidMillisRows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        ksuidMillis.map { it.id.value }.sorted()
+    SnowflakeRow.all().orderBy(SnowflakeRows.id to SortOrder.ASC).toList().map { it.id.value } shouldBeEqualTo
+        snowflakes.map { it.id.value }.sorted()
+
+    KotlinUuidRow.forIds(kotlinUuids.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        kotlinUuids.map { it.id.value }.toSet()
+    JavaUuidRow.forIds(javaUuids.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        javaUuids.map { it.id.value }.toSet()
+    Base62Row.forIds(base62s.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        base62s.map { it.id.value }.toSet()
+    UlidRow.forIds(ulids.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        ulids.map { it.id.value }.toSet()
+    KsuidRow.forIds(ksuids.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        ksuids.map { it.id.value }.toSet()
+    KsuidMillisRow.forIds(ksuidMillis.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        ksuidMillis.map { it.id.value }.toSet()
+    SnowflakeRow.forIds(snowflakes.map { it.id.value }).toList().map { it.id.value }.toSet() shouldBeEqualTo
+        snowflakes.map { it.id.value }.toSet()
+
+    kotlinUuids.last().delete()
+    javaUuids.last().delete()
+    base62s.last().delete()
+    ulids.last().delete()
+    ksuids.last().delete()
+    ksuidMillis.last().delete()
+    snowflakes.last().delete()
+    KotlinUuidRow.findById(kotlinUuids.last().id) shouldBeEqualTo null
+    JavaUuidRow.findById(javaUuids.last().id) shouldBeEqualTo null
+    Base62Row.findById(base62s.last().id) shouldBeEqualTo null
+    UlidRow.findById(ulids.last().id) shouldBeEqualTo null
+    KsuidRow.findById(ksuids.last().id) shouldBeEqualTo null
+    KsuidMillisRow.findById(ksuidMillis.last().id) shouldBeEqualTo null
+    SnowflakeRow.findById(snowflakes.last().id) shouldBeEqualTo null
+
+    val parent = RelationshipParent.newSuspend { name = "$prefix-parent" }
+    val child = RelationshipChild.newSuspend {
+        name = "$prefix-child"
+        this.parent.set(parent)
+    }
+    parent.children.toList().map { it.name } shouldBeEqualTo listOf("$prefix-child")
+    child.parent().id shouldBeEqualTo parent.id
 }
 
 private suspend fun org.jetbrains.exposed.v1.r2dbc.R2dbcTransaction.dropStrategyTables() {
